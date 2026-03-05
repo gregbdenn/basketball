@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Basketball Playing Time</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      padding: 16px;
+      max-width: 500px;
+      margin: 0 auto;
+    }
+    h1 { text-align: center; margin-bottom: 8px; font-size: 1.4rem; color: #f77f00; }
+    h2 { font-size: 1.1rem; margin: 16px 0 8px; color: #f77f00; }
+    .subtitle { text-align: center; font-size: 0.85rem; color: #aaa; margin-bottom: 16px; }
+    .roster { display: flex; flex-direction: column; gap: 6px; }
+    .player-row {
+      display: flex; align-items: center; gap: 8px;
+      background: #16213e; padding: 8px 12px; border-radius: 8px;
+    }
+    .player-row input[type="checkbox"] {
+      width: 20px; height: 20px; accent-color: #f77f00; flex-shrink: 0;
+    }
+    .player-row input[type="text"] {
+      flex: 1; background: transparent; border: 1px solid #333;
+      color: #eee; padding: 6px 8px; border-radius: 4px; font-size: 1rem;
+    }
+    .player-row input[type="text"]:focus { border-color: #f77f00; outline: none; }
+    .player-row .num { color: #888; font-size: 0.85rem; width: 20px; text-align: center; }
+    button#generate {
+      display: block; width: 100%; margin: 20px 0; padding: 14px;
+      background: #f77f00; color: #1a1a2e; border: none; border-radius: 8px;
+      font-size: 1.1rem; font-weight: 700; cursor: pointer;
+    }
+    button#generate:active { background: #e36f00; }
+    .schedule { display: flex; flex-direction: column; gap: 10px; }
+    .period {
+      background: #16213e; border-radius: 8px; padding: 10px 14px;
+    }
+    .period-header {
+      font-weight: 700; color: #f77f00; margin-bottom: 6px; font-size: 0.95rem;
+    }
+    .period-players { display: flex; flex-wrap: wrap; gap: 6px; }
+    .period-players span {
+      background: #0f3460; padding: 4px 10px; border-radius: 12px; font-size: 0.9rem;
+    }
+    .period-players span.bench { background: #333; color: #888; }
+    .summary { margin-top: 16px; }
+    .summary table { width: 100%; border-collapse: collapse; }
+    .summary th, .summary td {
+      padding: 6px 10px; text-align: left; border-bottom: 1px solid #333;
+    }
+    .summary th { color: #f77f00; font-size: 0.85rem; }
+    .summary td { font-size: 0.9rem; }
+    .bar-cell { width: 50%; }
+    .bar { height: 14px; background: #f77f00; border-radius: 4px; }
+    .error { color: #e74c3c; text-align: center; margin: 12px 0; }
+    .rules-section { margin-top: 12px; }
+    .rule-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    .rule-form select, .rule-form button {
+      padding: 6px 10px; border-radius: 6px; border: 1px solid #333;
+      background: #16213e; color: #eee; font-size: 0.9rem;
+    }
+    .rule-form select { flex: 1; min-width: 80px; }
+    .rule-form button {
+      background: #f77f00; color: #1a1a2e; border: none; font-weight: 700; cursor: pointer;
+    }
+    .rule-form button:active { background: #e36f00; }
+    .rule-list { display: flex; flex-direction: column; gap: 6px; }
+    .rule-item {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #16213e; padding: 8px 12px; border-radius: 8px; font-size: 0.9rem;
+    }
+    .rule-item .rule-text { flex: 1; }
+    .rule-item .rule-type-together { color: #2ecc71; }
+    .rule-item .rule-type-apart { color: #e74c3c; }
+    .rule-item button {
+      background: none; border: none; color: #888; cursor: pointer; font-size: 1.1rem; padding: 0 4px;
+    }
+    .rule-item button:hover { color: #e74c3c; }
+    .warning { color: #f39c12; text-align: center; margin: 8px 0; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>🏀 Playing Time Manager</h1>
+  <p class="subtitle">Check who's here, then generate the schedule</p>
+
+  <h2>Roster</h2>
+  <div class="roster" id="roster"></div>
+
+  <h2>Rules</h2>
+  <div class="rules-section">
+    <div class="rule-form">
+      <select id="rule-player1" aria-label="First player for rule"></select>
+      <select id="rule-type" aria-label="Rule type">
+        <option value="together">MUST play together</option>
+        <option value="apart">must NOT play together</option>
+      </select>
+      <select id="rule-player2" aria-label="Second player for rule"></select>
+      <button id="add-rule">Add Rule</button>
+    </div>
+    <div class="rule-list" id="rule-list"></div>
+  </div>
+
+  <button id="generate">Generate Schedule</button>
+
+  <div id="output"></div>
+
+  <script>
+    const TOTAL_PLAYERS = 15;
+    const PERIODS = 8;
+    const ON_COURT = 5;
+    const rules = []; // { player1: id, player2: id, type: 'together'|'apart' }
+
+    // Build roster UI
+    const rosterDiv = document.getElementById('roster');
+    for (let i = 0; i < TOTAL_PLAYERS; i++) {
+      const row = document.createElement('div');
+      row.className = 'player-row';
+      row.innerHTML = `
+        <span class="num">${i + 1}</span>
+        <input type="checkbox" id="present-${i}" checked aria-label="Player ${i + 1} present">
+        <input type="text" id="name-${i}" value="Player ${i + 1}" aria-label="Player ${i + 1} name">
+      `;
+      rosterDiv.appendChild(row);
+    }
+
+    // Populate rule dropdowns
+    function refreshRuleDropdowns() {
+      const sel1 = document.getElementById('rule-player1');
+      const sel2 = document.getElementById('rule-player2');
+      sel1.innerHTML = '';
+      sel2.innerHTML = '';
+      for (let i = 0; i < TOTAL_PLAYERS; i++) {
+        const name = document.getElementById(`name-${i}`).value.trim() || `Player ${i + 1}`;
+        sel1.innerHTML += `<option value="${i}">${name}</option>`;
+        sel2.innerHTML += `<option value="${i}">${name}</option>`;
+      }
+      if (TOTAL_PLAYERS > 1) sel2.selectedIndex = 1;
+    }
+    refreshRuleDropdowns();
+
+    // Update dropdowns when names change
+    for (let i = 0; i < TOTAL_PLAYERS; i++) {
+      document.getElementById(`name-${i}`).addEventListener('input', refreshRuleDropdowns);
+    }
+
+    function renderRules() {
+      const list = document.getElementById('rule-list');
+      list.innerHTML = '';
+      rules.forEach((rule, idx) => {
+        const n1 = document.getElementById(`name-${rule.player1}`).value.trim() || `Player ${rule.player1 + 1}`;
+        const n2 = document.getElementById(`name-${rule.player2}`).value.trim() || `Player ${rule.player2 + 1}`;
+        const typeClass = rule.type === 'together' ? 'rule-type-together' : 'rule-type-apart';
+        const typeLabel = rule.type === 'together' ? 'TOGETHER' : 'APART';
+        const item = document.createElement('div');
+        item.className = 'rule-item';
+        item.innerHTML = `
+          <span class="rule-text">${n1} <span class="${typeClass}">${typeLabel}</span> ${n2}</span>
+          <button aria-label="Remove rule" data-idx="${idx}">&times;</button>
+        `;
+        item.querySelector('button').addEventListener('click', () => {
+          rules.splice(idx, 1);
+          renderRules();
+        });
+        list.appendChild(item);
+      });
+    }
+
+    document.getElementById('add-rule').addEventListener('click', () => {
+      const p1 = parseInt(document.getElementById('rule-player1').value);
+      const p2 = parseInt(document.getElementById('rule-player2').value);
+      const type = document.getElementById('rule-type').value;
+      if (p1 === p2) return;
+      // Avoid duplicate rules
+      const exists = rules.some(r =>
+        ((r.player1 === p1 && r.player2 === p2) || (r.player1 === p2 && r.player2 === p1)) && r.type === type
+      );
+      if (!exists) {
+        rules.push({ player1: p1, player2: p2, type });
+        renderRules();
+      }
+    });
+
+    // Check if a lineup violates any rules
+    function violatesRules(onCourtIds, presentIds) {
+      // onCourtIds: set of original player ids on court
+      const onSet = new Set(onCourtIds);
+      for (const rule of rules) {
+        const p1Present = presentIds.has(rule.player1);
+        const p2Present = presentIds.has(rule.player2);
+        if (!p1Present || !p2Present) continue; // rule doesn't apply if someone is absent
+        const p1On = onSet.has(rule.player1);
+        const p2On = onSet.has(rule.player2);
+        if (rule.type === 'together' && (p1On !== p2On)) return true;
+        if (rule.type === 'apart' && p1On && p2On) return true;
+      }
+      return false;
+    }
+
+    // Generate schedule
+    document.getElementById('generate').addEventListener('click', () => {
+      const players = [];
+      const presentIds = new Set();
+      for (let i = 0; i < TOTAL_PLAYERS; i++) {
+        if (document.getElementById(`present-${i}`).checked) {
+          players.push({
+            id: i,
+            name: document.getElementById(`name-${i}`).value.trim() || `Player ${i + 1}`,
+            periods: 0
+          });
+          presentIds.add(i);
+        }
+      }
+
+      const output = document.getElementById('output');
+
+      if (players.length < ON_COURT) {
+        output.innerHTML = `<p class="error">Need at least ${ON_COURT} players checked in.</p>`;
+        return;
+      }
+
+      const n = players.length;
+      const totalSlots = PERIODS * ON_COURT;
+      const basePerPlayer = Math.floor(totalSlots / n);
+      const extra = totalSlots % n;
+      const targets = players.map((_, idx) => basePerPlayer + (idx < extra ? 1 : 0));
+
+      // Map from player index (in players[]) to original id
+      const idOf = (idx) => players[idx].id;
+
+      const schedule = [];
+      const played = new Array(n).fill(0);
+      let hadWarning = false;
+
+      for (let p = 0; p < PERIODS; p++) {
+        const indices = players.map((_, idx) => idx);
+        indices.sort((a, b) => {
+          const needA = targets[a] - played[a];
+          const needB = targets[b] - played[b];
+          if (needB !== needA) return needB - needA;
+          return Math.random() - 0.5;
+        });
+
+        // Try to find a valid lineup respecting rules
+        let bestLineup = null;
+
+        // Start with greedy pick, then try swaps if it violates rules
+        const greedy = indices.slice(0, ON_COURT);
+        const greedyIds = greedy.map(idOf);
+
+        if (!violatesRules(greedyIds, presentIds)) {
+          bestLineup = greedy;
+        } else {
+          // Try combinations by swapping bench and court players
+          const bench = indices.slice(ON_COURT);
+          bestLineup = greedy; // fallback
+          let found = false;
+
+          // Try single swaps first (fast)
+          for (let ci = 0; ci < greedy.length && !found; ci++) {
+            for (let bi = 0; bi < bench.length && !found; bi++) {
+              const attempt = [...greedy];
+              attempt[ci] = bench[bi];
+              if (!violatesRules(attempt.map(idOf), presentIds)) {
+                bestLineup = attempt;
+                found = true;
+              }
+            }
+          }
+
+          // Try double swaps if single didn't work
+          if (!found) {
+            for (let c1 = 0; c1 < greedy.length - 1 && !found; c1++) {
+              for (let c2 = c1 + 1; c2 < greedy.length && !found; c2++) {
+                for (let b1 = 0; b1 < bench.length - 1 && !found; b1++) {
+                  for (let b2 = b1 + 1; b2 < bench.length && !found; b2++) {
+                    const attempt = [...greedy];
+                    attempt[c1] = bench[b1];
+                    attempt[c2] = bench[b2];
+                    if (!violatesRules(attempt.map(idOf), presentIds)) {
+                      bestLineup = attempt;
+                      found = true;
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (!found) hadWarning = true;
+        }
+
+        bestLineup.forEach(idx => played[idx]++);
+        schedule.push(bestLineup);
+      }
+
+      players.forEach((pl, idx) => pl.periods = played[idx]);
+
+      let html = '';
+      if (hadWarning) {
+        html += `<p class="warning">⚠️ Some rules couldn't be fully satisfied while keeping even playing time.</p>`;
+      }
+
+      html += '<h2>Schedule</h2><div class="schedule">';
+      for (let p = 0; p < PERIODS; p++) {
+        const onSet = new Set(schedule[p]);
+        html += `<div class="period">
+          <div class="period-header">Period ${p + 1}</div>
+          <div class="period-players">`;
+        schedule[p].forEach(idx => {
+          html += `<span>${players[idx].name}</span>`;
+        });
+        players.forEach((pl, idx) => {
+          if (!onSet.has(idx)) {
+            html += `<span class="bench">${pl.name}</span>`;
+          }
+        });
+        html += `</div></div>`;
+      }
+      html += '</div>';
+
+      html += `<div class="summary"><h2>Playing Time Summary</h2><table>
+        <tr><th>Player</th><th>Periods</th><th class="bar-cell">Distribution</th></tr>`;
+      players.forEach(pl => {
+        const pct = (pl.periods / PERIODS) * 100;
+        html += `<tr>
+          <td>${pl.name}</td>
+          <td>${pl.periods} / ${PERIODS}</td>
+          <td class="bar-cell"><div class="bar" style="width:${pct}%"></div></td>
+        </tr>`;
+      });
+      html += '</table></div>';
+
+      output.innerHTML = html;
+    });
+  </script>
+</body>
+</html>
